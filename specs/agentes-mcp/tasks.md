@@ -54,6 +54,20 @@ Estado: en progreso.
   app de QA (la firma cambia); con la app firmada de release no debería
   pasar.
 
+## Registrar horas extra
+
+- [x] `create_overtime` con permiso propio (R11b–R11e), interruptor en el
+  panel, textos y pruebas.
+- [x] Probado (1 dic 2026) con el build de producción en el navegador y
+  Tauri simulado: el interruptor, la herramienta contra el store real
+  (registro, cruces, fecha futura, horas invertidas, archivo dañado) y
+  el aviso de cruce del editor. El transporte en Rust no cambia.
+- [ ] Probarlo en la app de QA con un agente.
+- [x] De paso, en la app: un archivo de mes que no se puede leer ya no se
+  sobrescribe (guardar y restaurar avisan; el sync guarda una copia
+  `.danado-…` antes de seguir), y el editor detecta cruces que pasan la
+  medianoche, también con el mes vecino.
+
 ## Después
 
 - [x] Segunda parte (28 oct 2026): notas (listar, buscar, leer y crear)

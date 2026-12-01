@@ -119,7 +119,7 @@ Vienen incluidas y apagadas. Se activan en Opciones → Extensiones, y las que t
 | Extensión | Qué hace |
 |---|---|
 | Chat del equipo | Envía tu daily al chat de tu equipo (Google Chat, Slack o Microsoft Teams). |
-| Agentes de IA (MCP) | Deja que Claude Code, Codex u otro agente con MCP lea tus tareas, dailys, notas y horas extra y, si lo permites, cree tareas y notas. |
+| Agentes de IA (MCP) | Deja que Claude Code, Codex u otro agente con MCP lea tus tareas, dailys, notas y horas extra y, si lo permites, cree tareas y notas o registre horas extra. |
 | Google Calendar | Muestra tus reuniones en el Calendario de Logday, en solo lectura. |
 | Webhook saliente (n8n) | Avisa a n8n u otro servicio cuando creas o completas una tarea, guardas horas extra o envías tu daily. |
 | Granola | Trae tus reuniones de Granola como notas. |

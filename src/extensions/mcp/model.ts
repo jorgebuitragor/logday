@@ -9,6 +9,8 @@ export interface McpSettings {
   port: number;
   /** R12: apagado por defecto. */
   allowWrites: boolean;
+  /** R11b: apagado por defecto e independiente de `allowWrites`. */
+  allowOvertime: boolean;
   /** Pista del token guardado (de `ext_secret_set`), nunca el token. */
   hint?: string;
 }
@@ -23,6 +25,7 @@ export function readMcpSettings(raw: Record<string, unknown> | undefined): McpSe
   return {
     port: isValidPort(port) ? port : DEFAULT_PORT,
     allowWrites: raw?.allowWrites === true,
+    allowOvertime: raw?.allowOvertime === true,
     ...(typeof raw?.hint === 'string' && raw.hint ? { hint: raw.hint } : {}),
   };
 }

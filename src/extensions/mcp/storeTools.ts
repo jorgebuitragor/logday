@@ -1,16 +1,15 @@
 // Dependencias reales de las herramientas MCP: lecturas de disco y
 // escrituras con las acciones del store (specs/agentes-mcp R14).
 import type { Note } from '../../types/note';
-import type { OvertimeEntry } from '../../types/overtime';
 import {
   useAppStore, dailyMonthFilePath, notesDir, noteFolderDir, readNoteFromPath,
-  overtimeMonthFilePath,
+  readOvertimeMonthFile,
 } from '../../store/appStore';
 import { fs } from '../../lib/invoke';
 import { readAllTasks } from '../../lib/allTasks';
 import { parseDailyFile } from '../../lib/dailyFileFormat';
 import { localISODate } from '../../lib/localDate';
-import type { LogdayToolDeps } from './tools';
+import { ToolError, type LogdayToolDeps } from './tools';
 
 function basePathOrThrow(): string {
   const { basePath } = useAppStore.getState();
@@ -69,15 +68,17 @@ export const storeToolDeps: LogdayToolDeps = {
   createNote: (input) => useAppStore.getState().createNoteWith(input),
 
   readOvertime: async (month) => {
-    const basePath = basePathOrThrow();
     try {
-      const raw = await fs.readFile(overtimeMonthFilePath(basePath, month.slice(0, 4), month.slice(5, 7)));
-      // Mismo formato que lee loadOvertimeMonth: JSON en el frontmatter.
-      const match = raw.match(/^---\n([\s\S]*?)\n---/);
-      const entries = match ? (JSON.parse(match[1]).entries as OvertimeEntry[] | undefined) : undefined;
-      return Array.isArray(entries) ? entries : [];
-    } catch {
-      return []; // sin archivo de ese mes, o ilegible
+      return await readOvertimeMonthFile(basePathOrThrow(), month);
+    } catch (err) {
+      throw new ToolError(`The overtime file of ${month} cannot be read (${err instanceof Error ? err.message : String(err)})`);
     }
+  },
+
+  createOvertime: async (input) => {
+    // `navigate: false`: lo que registra el agente no le cambia el mes abierto al usuario.
+    const entry = await useAppStore.getState().saveOvertimeEntry(input, { navigate: false });
+    if (!entry) throw new Error('Logday has no data folder yet');
+    return entry;
   },
 };

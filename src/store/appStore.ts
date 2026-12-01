@@ -24,6 +24,7 @@ import {
 } from '../extensions/state';
 import { clearExtensionSecret } from '../extensions/secrets';
 import { calcOvertimeBreakdown } from '../lib/overtimeCalc';
+import { parseOvertimeMonth } from '../lib/overtimeEntries';
 import { parseDailyFile, serializeDailyFile } from '../lib/dailyFileFormat';
 import { generateOvertimeXlsx } from '../lib/overtimeExcel';
 import { fillOvertimeTemplate } from '../lib/templates/overtimeTemplate';
@@ -484,6 +485,19 @@ const overtimeMonthDir = (base: string, year: string, month: string) =>
   `${base}/overtime/${year}/${month}`;
 export const overtimeMonthFilePath = (base: string, year: string, month: string) =>
   `${base}/overtime/${year}/${month}/${year}-${month}.md`;
+
+/** Entradas de un mes (`YYYY-MM`) leídas de disco. Sin archivo, ninguna; si
+ *  no se puede leer, falla (ver `parseOvertimeMonth`). */
+export async function readOvertimeMonthFile(base: string, yearMonth: string): Promise<OvertimeEntry[]> {
+  const path = overtimeMonthFilePath(base, yearMonth.slice(0, 4), yearMonth.slice(5, 7));
+  if (!(await fs.exists(path))) return [];
+  return parseOvertimeMonth(await fs.readFile(path));
+}
+
+function toastOvertimeUnreadable(get: SyncGet, yearMonth: string): void {
+  const language = get().language;
+  get().showToast({ kind: 'error', title: t(language, 'toast', 'overtimeUnreadable'), description: yearMonth });
+}
 
 // Guard para evitar cargas concurrentes del mismo mes
 const loadingDailyMonths = new Set<string>();
@@ -1748,12 +1762,13 @@ async function applyRemoteOvertimeEntryChange(get: SyncGet, set: SyncSet, change
   const path = overtimeMonthFilePath(basePath, year, month);
 
   let entries: OvertimeEntry[] = [];
-  if (await fs.exists(path)) {
-    try {
-      const raw = await fs.readFile(path);
-      const match = raw.match(/^---\n([\s\S]*?)\n---/);
-      entries = match ? (JSON.parse(match[1]).entries ?? []) : [];
-    } catch { /* archivo vacío o corrupto */ }
+  try {
+    entries = await readOvertimeMonthFile(basePath, ym);
+  } catch {
+    // Detener el sync por un archivo dañado lo dejaría parado para todo lo
+    // demás: se guarda una copia, se avisa y se sigue.
+    await fs.writeFile(`${path}.danado-${Date.now()}`, await fs.readFile(path));
+    toastOvertimeUnreadable(get, ym);
   }
   const existing = entries.find((e) => e.id === change.id);
   const merged = { ...existing, ...mapped } as unknown as Record<string, unknown>;
@@ -3870,13 +3885,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const [year, month] = yearMonth.split('-');
     try {
       await fs.createDir(overtimeMonthDir(base, year, month)).catch(() => {});
-      const path = overtimeMonthFilePath(base, year, month);
-      if (!(await fs.exists(path))) { set({ overtimeEntries: [] }); return; }
-      const raw = await fs.readFile(path);
-      try {
-        const match = raw.match(/^---\n([\s\S]*?)\n---/);
-        set({ overtimeEntries: match ? (JSON.parse(match[1]).entries ?? []) : [] });
-      } catch { set({ overtimeEntries: [] }); }
+      set({ overtimeEntries: await readOvertimeMonthFile(base, yearMonth) });
+    } catch {
+      set({ overtimeEntries: [] });
+      toastOvertimeUnreadable(get, yearMonth);
     } finally { loadingOvertimeMonths.delete(yearMonth); }
   },
 
@@ -3892,13 +3904,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     await fs.createDir(overtimeMonthDir(base, year, month));
     const path = overtimeMonthFilePath(base, year, month);
     // Leer del archivo para no depender del estado en memoria (evita sobreescritura)
-    let existing: OvertimeEntry[] = [];
-    if (await fs.exists(path)) {
-      try {
-        const raw = await fs.readFile(path);
-        const match = raw.match(/^---\n([\s\S]*?)\n---/);
-        existing = match ? (JSON.parse(match[1]).entries ?? []) : [];
-      } catch { /* archivo vacío o corrupto */ }
+    let existing: OvertimeEntry[];
+    try {
+      existing = await readOvertimeMonthFile(base, ym);
+    } catch (err) {
+      toastOvertimeUnreadable(get, ym);
+      throw err;
     }
     const prevEntry = existing.find((e) => e.id === entry.id);
     const entries = [...existing.filter(e => e.id !== entry.id), entry]
@@ -4776,13 +4787,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       const [year, month] = ym.split('-');
       await fs.createDir(overtimeMonthDir(basePath, year, month)).catch(() => {});
       const path = overtimeMonthFilePath(basePath, year, month);
-      let entries: OvertimeEntry[] = [];
-      if (await fs.exists(path)) {
-        try {
-          const raw = await fs.readFile(path);
-          const match = raw.match(/^---\n([\s\S]*?)\n---/);
-          entries = match ? (JSON.parse(match[1]).entries ?? []) : [];
-        } catch { /* archivo vacío o corrupto */ }
+      let entries: OvertimeEntry[];
+      try {
+        entries = await readOvertimeMonthFile(basePath, ym);
+      } catch {
+        // El registro se queda en la papelera.
+        toastOvertimeUnreadable(get, ym);
+        return;
       }
       const nextEntries = [...entries.filter((e) => e.id !== entry.id), entry]
         .sort((a, b) => a.fecha.localeCompare(b.fecha));

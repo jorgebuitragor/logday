@@ -79,6 +79,7 @@ En `extensions.mcp.settings`, local y sin secretos (base R9, R10):
 interface McpSettings {
   port: number;          // 47321 por defecto
   allowWrites: boolean;  // false por defecto (R12)
+  allowOvertime: boolean; // false por defecto (R11b)
   hint?: string;         // pista del token, de ext_secret_set
 }
 ```
@@ -136,7 +137,8 @@ http_headers = { Authorization = "Bearer <token>" }
 | `list_note_folders` | — | Las carpetas de `noteFolders`. |
 | `list_notes` | `folder?` (`""` = sin carpeta), `query?`, `limit?` | Fijadas primero, luego por `updated`. `query` busca en título, etiquetas y contenido; si coincide en el contenido, devuelve un `snippet` de unos 120 caracteres. |
 | `get_note` | `id` | Con contenido. |
-| `get_overtime` | `month?` (`YYYY-MM`, este mes) | Lee el archivo del mes (mismo formato que `loadOvertimeMonth`); entradas ordenadas y totales por tipo de hora. Solo lectura (R11b). |
+| `get_overtime` | `month?` (`YYYY-MM`, este mes) | Lee el archivo del mes (mismo formato que `loadOvertimeMonth`); entradas ordenadas y totales por tipo de hora. |
+| `create_overtime` | `date`, `start`, `end`, `activity`, `requestedBy`, `compensation?` (`pay`) | Permiso propio (R11b). Revisa cruces en el mes y los vecinos, en una cola de una en una, y llama a `saveOvertimeEntry(…, { navigate: false })`. |
 | `create_note` | `title`, `content?`, `folder?`, `tags?` | `createNoteWith` del store: escribe el `.md` y avisa al sync como al importar, sin abrir la nota. La carpeta tiene que existir. |
 
 - Las fechas de calendario son locales (`localISODate`), como en el

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { X, Save, AlertTriangle, Plus, Pencil, RotateCcw } from 'lucide-react';
-import { useAppStore } from '../../store/appStore';
+import { useAppStore, readOvertimeMonthFile } from '../../store/appStore';
+import { findOverlaps, overtimeMonthsAround } from '../../lib/overtimeEntries';
 import { OvertimeEntry } from '../../types/overtime';
 import { calcOvertimeBreakdown } from '../../lib/overtimeCalc';
 import { AppDatePicker } from '../shared/AppDatePicker';
@@ -8,29 +9,6 @@ import { t, MONTHS_TITLE } from '../../lib/i18n';
 import { toISO } from '../../lib/colombianHolidays';
 import { ModalOverlay } from '../shared/ModalOverlay';
 import { ModalPanel } from '../shared/ModalPanel';
-
-function toMinutes(t: string): number {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function findConflicts(
-  entries: OvertimeEntry[],
-  fecha: string,
-  horaInicio: string,
-  horaFinal: string,
-  excludeId?: string,
-): OvertimeEntry[] {
-  const start = toMinutes(horaInicio);
-  const end = toMinutes(horaFinal);
-  return entries.filter((e) => {
-    if (e.fecha !== fecha) return false;
-    if (excludeId && e.id === excludeId) return false;
-    const s = toMinutes(e.horaInicio);
-    const f = toMinutes(e.horaFinal);
-    return start < f && s < end;
-  });
-}
 
 interface Props {
   entry: OvertimeEntry | null; // null = nueva entrada
@@ -44,7 +22,7 @@ function today(): string {
 }
 
 export function OvertimeEditor({ entry, onClose }: Props) {
-  const { saveOvertimeEntry, overtimeMonth, overtimeEntries, language, showToast } = useAppStore();
+  const { saveOvertimeEntry, overtimeMonth, basePath, language, showToast } = useAppStore();
 
   const [fecha, setFecha] = useState(entry?.fecha ?? today());
   const [solicitadaPor, setSolicitadaPor] = useState(entry?.solicitadaPor ?? '');
@@ -73,7 +51,13 @@ export function OvertimeEditor({ entry, onClose }: Props) {
 
   async function handleSave() {
     if (!fecha || !horaInicio || !horaFinal || !actividad.trim()) return;
-    const found = findConflicts(overtimeEntries, fecha, horaInicio, horaFinal, entry?.id);
+    // Del disco y con los meses vecinos: la fecha puede no ser del mes a la
+    // vista, y un registro puede cruzar la medianoche. Un mes ilegible no
+    // aporta cruces; guardar en él avisa y no escribe.
+    const months = basePath
+      ? await Promise.all(overtimeMonthsAround(fecha).map((m) => readOvertimeMonthFile(basePath, m).catch(() => [])))
+      : [];
+    const found = findOverlaps(months.flat(), fecha, horaInicio, horaFinal, entry?.id);
     if (found.length > 0) {
       setConflicts(found);
       return;
@@ -90,6 +74,8 @@ export function OvertimeEditor({ entry, onClose }: Props) {
       if (entry) {
         setSavedSnapshot({ fecha, solicitadaPor, actividad, observaciones, horaInicio, horaFinal });
       }
+    } catch {
+      // El store ya avisó; el formulario se queda como está.
     } finally {
       setSaving(false);
     }
@@ -143,7 +129,7 @@ export function OvertimeEditor({ entry, onClose }: Props) {
             <ul className="mb-4 space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-2.5">
               {conflicts.map((c) => (
                 <li key={c.id} className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--text-primary)]">{c.horaInicio}–{c.horaFinal}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{c.fecha !== fecha && `${c.fecha} · `}{c.horaInicio}–{c.horaFinal}</span>
                   <span className="text-[var(--text-secondary)] truncate ml-3">{c.actividad || c.solicitadaPor || t(language, 'overtime', 'dash')}</span>
                 </li>
               ))}

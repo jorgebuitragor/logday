@@ -6,6 +6,7 @@ import type { Task, TaskStatus } from '../../types/task';
 import type { Note } from '../../types/note';
 import type { OvertimeEntry } from '../../types/overtime';
 import { stampSortKey } from '../../lib/localDate';
+import { findOverlaps, overtimeMonthsAround, overtimeRange } from '../../lib/overtimeEntries';
 
 export interface NewTaskInput {
   title: string;
@@ -35,9 +36,16 @@ export interface LogdayToolDeps {
   /** Todas las notas, leídas de disco. */
   readAllNotes: () => Promise<Note[]>;
   createNote: (input: { title: string; content: string; folder: string; tags: string[] }) => Promise<Note>;
-  /** Horas extra de un mes (`YYYY-MM`), de su archivo. */
+  /** Horas extra de un mes (`YYYY-MM`), de su archivo. Falla si el archivo
+   *  existe y no se puede leer: guardar encima borraría el mes. */
   readOvertime: (month: string) => Promise<OvertimeEntry[]>;
+  /** Registra una entrada sin cambiar el mes que el usuario está viendo. */
+  createOvertime: (input: NewOvertimeInput) => Promise<OvertimeEntry>;
 }
+
+export type NewOvertimeInput = Pick<
+  OvertimeEntry, 'fecha' | 'horaInicio' | 'horaFinal' | 'actividad' | 'solicitadaPor' | 'observaciones'
+>;
 
 /** Error de la herramienta (R15): se devuelve con `isError: true`. */
 export class ToolError extends Error {}
@@ -46,8 +54,11 @@ export interface ToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  /** Solo aparece con "Permitir cambios" (R11, R12). */
+  /** Escribe. Solo aparece con su permiso: "Permitir cambios" (R11, R12)
+   *  o, si es de horas extra, el suyo propio (R11b). */
   write: boolean;
+  /** Se rige por "Permitir registrar horas extra" y no por "Permitir cambios". */
+  overtime?: true;
   run: (args: Record<string, unknown>, deps: LogdayToolDeps) => Promise<unknown>;
 }
 
@@ -164,6 +175,37 @@ function isMonth(s: string): boolean {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function overtimeSummary(e: OvertimeEntry) {
+  return {
+    date: e.fecha, start: e.horaInicio, end: e.horaFinal, activity: e.actividad, requestedBy: e.solicitadaPor,
+    ...(e.observaciones ? { notes: e.observaciones } : {}),
+    hours: e.totalHoras, day: e.extrasDiurnas, night: e.extrasNocturnas,
+    holidayDay: e.extrasDiurnasFestivas, holidayNight: e.extrasNocturnasFestivas,
+  };
+}
+
+// ── Horas extra (R11b–R11e) ───────────────────────────────────────────
+
+/** Los valores de los botones "Compensatorio / Pago" del editor. */
+const COMPENSATION = ['pay', 'comp', 'other'] as const;
+/** Más que esto suele ser inicio y fin invertidos (20:00–18:00 son 22 h). */
+const MAX_OVERTIME_HOURS = 12;
+
+function reqTime(args: Record<string, unknown>, key: string): string {
+  const v = reqString(args, key);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new ToolError(`"${key}" must be a 24-hour time HH:MM`);
+  return v;
+}
+
+// Una a la vez: dos llamadas en paralelo pasarían las dos la revisión de
+// cruces, y la segunda escritura del mes pisaría a la primera.
+let overtimeQueue: Promise<unknown> = Promise.resolve();
+function inOvertimeQueue<T>(job: () => Promise<T>): Promise<T> {
+  const next = overtimeQueue.then(job, job);
+  overtimeQueue = next.catch(() => {});
+  return next;
+}
 
 const STRING = { type: 'string' } as const;
 const DATE = { type: 'string', description: 'Calendar date YYYY-MM-DD (local time)' } as const;
@@ -303,17 +345,68 @@ export const LOGDAY_TOOLS: readonly ToolDef[] = [
         round2(entries.reduce((acc, e) => acc + (Number(e[k]) || 0), 0));
       return {
         month,
-        entries: entries.map((e) => ({
-          date: e.fecha, start: e.horaInicio, end: e.horaFinal, activity: e.actividad, requestedBy: e.solicitadaPor,
-          ...(e.observaciones ? { notes: e.observaciones } : {}),
-          hours: e.totalHoras, day: e.extrasDiurnas, night: e.extrasNocturnas,
-          holidayDay: e.extrasDiurnasFestivas, holidayNight: e.extrasNocturnasFestivas,
-        })),
+        entries: entries.map(overtimeSummary),
         totals: {
           hours: sum('totalHoras'), day: sum('extrasDiurnas'), night: sum('extrasNocturnas'),
           holidayDay: sum('extrasDiurnasFestivas'), holidayNight: sum('extrasNocturnasFestivas'),
         },
       };
+    },
+  },
+  {
+    name: 'create_overtime',
+    description:
+      'Register one overtime entry. It feeds payroll: use only values the user gave you, never guess them. ' +
+      'Logday calculates the hours by type. An end time not after the start crosses midnight. ' +
+      'It cannot edit or delete entries, and rejects one that overlaps an existing entry.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'Date the work started, YYYY-MM-DD (local time)' },
+        start: { type: 'string', description: 'HH:MM, 24-hour' },
+        end: { type: 'string', description: 'HH:MM, 24-hour' },
+        activity: STRING,
+        requestedBy: STRING,
+        compensation: { type: 'string', enum: COMPENSATION, description: 'Payment, compensatory time or other. Default pay' },
+      },
+      required: ['date', 'start', 'end', 'activity', 'requestedBy'],
+    },
+    write: true,
+    overtime: true,
+    run: async (args, deps) => {
+      const fecha = reqString(args, 'date');
+      if (!isCalendarDate(fecha)) throw new ToolError('"date" must be a date YYYY-MM-DD');
+      if (fecha > deps.today()) throw new ToolError('"date" is in the future: register overtime after it is worked');
+      const horaInicio = reqTime(args, 'start');
+      const horaFinal = reqTime(args, 'end');
+      if (horaInicio === horaFinal) throw new ToolError('"start" and "end" cannot be the same');
+      const [from, to] = overtimeRange(fecha, horaInicio, horaFinal);
+      if (to - from > MAX_OVERTIME_HOURS * 60) {
+        throw new ToolError(
+          `That is more than ${MAX_OVERTIME_HOURS} hours. Check that "start" and "end" are not swapped; ` +
+          'if it is right, the user has to register it in Logday.');
+      }
+      const compensation = optString(args, 'compensation') ?? 'pay';
+      if (!(COMPENSATION as readonly string[]).includes(compensation)) {
+        throw new ToolError(`"compensation" must be one of: ${COMPENSATION.join(', ')}`);
+      }
+      const input: NewOvertimeInput = {
+        fecha,
+        horaInicio,
+        horaFinal,
+        actividad: reqString(args, 'activity').trim(),
+        solicitadaPor: reqString(args, 'requestedBy').trim(),
+        observaciones: compensation,
+      };
+      return inOvertimeQueue(async () => {
+        const existing = (await Promise.all(overtimeMonthsAround(fecha).map((m) => deps.readOvertime(m)))).flat();
+        const [clash] = findOverlaps(existing, fecha, horaInicio, horaFinal);
+        if (clash) {
+          throw new ToolError(
+            `It overlaps an existing entry: ${clash.fecha} ${clash.horaInicio}-${clash.horaFinal} (${clash.actividad}). Nothing was saved.`);
+        }
+        return { entry: overtimeSummary(await deps.createOvertime(input)) };
+      });
     },
   },
   {

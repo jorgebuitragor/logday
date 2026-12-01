@@ -338,7 +338,7 @@ export interface AppState {
   // Overtime
   loadOvertimeMonths: () => Promise<void>;
   loadOvertimeMonth: (yearMonth: string) => Promise<void>;
-  saveOvertimeEntry: (entry: Omit<OvertimeEntry, 'id' | 'totalHoras' | 'extrasDiurnas' | 'extrasNocturnas' | 'extrasDiurnasFestivas' | 'extrasNocturnasFestivas'> & { id?: string }) => Promise<void>;
+  saveOvertimeEntry: (entry: Omit<OvertimeEntry, 'id' | 'totalHoras' | 'extrasDiurnas' | 'extrasNocturnas' | 'extrasDiurnasFestivas' | 'extrasNocturnasFestivas'> & { id?: string }, options?: { navigate?: boolean }) => Promise<OvertimeEntry | undefined>;
   deleteOvertimeEntry: (id: string) => Promise<void>;
   deleteOvertimeMonth: (yearMonth: string) => Promise<void>;
   setOvertimeMeta: (meta: Partial<OvertimeMonthMeta>) => void;
@@ -3892,7 +3892,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     } finally { loadingOvertimeMonths.delete(yearMonth); }
   },
 
-  saveOvertimeEntry: async (input) => {
+  saveOvertimeEntry: async (input, { navigate = true } = {}) => {
     const base = get().basePath;
     if (!base) return;
     const calc = calcOvertimeBreakdown(input.fecha, input.horaInicio, input.horaFinal);
@@ -3921,8 +3921,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     await fs.writeFile(path, `---\n${JSON.stringify({ entries }, null, 2)}\n---\n`);
     emitAppEvent({ type: 'overtime.saved', entry });
-    // Navegar al mes de la entrada para que aparezca en la lista
-    await get().loadOvertimeMonth(ym);
+    // Navegar al mes de la entrada para que aparezca en la lista; sin
+    // navegar, solo se refresca si ya es el mes a la vista.
+    if (navigate) await get().loadOvertimeMonth(ym);
+    else if (get().overtimeMonth === ym) set({ overtimeEntries: entries });
     if (get().gitConfig.enabled) set({ gitStatus: 'pending' });
     if (prevEntry) {
       const changedFields = diffOvertimeEntryFields(prevEntry, entry);
@@ -3930,6 +3932,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     } else {
       void syncCreateOvertimeEntry(get, set, entry);
     }
+    return entry;
   },
 
   deleteOvertimeEntry: async (id) => {

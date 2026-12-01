@@ -121,7 +121,7 @@ They ship with the app and are off by default. Turn them on in Options → Exten
 | Extension | What it does |
 |---|---|
 | Team chat | Sends your daily to your team's chat (Google Chat, Slack or Microsoft Teams). |
-| AI agents (MCP) | Lets Claude Code, Codex or any other MCP agent read your tasks, dailies, notes and overtime and, if you allow it, create tasks and notes. |
+| AI agents (MCP) | Lets Claude Code, Codex or any other MCP agent read your tasks, dailies, notes and overtime and, if you allow it, create tasks and notes or register overtime. |
 | Google Calendar | Shows your meetings in Logday's calendar, read-only. |
 | Outgoing webhook (n8n) | Notifies n8n or another service when you create or complete a task, save overtime or send your daily. |
 | Granola | Brings your Granola meetings in as notes. |

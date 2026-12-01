@@ -69,8 +69,23 @@ OpenAI…), así que la extensión pide el aviso de la base al activarla.
   - `append_to_daily`: agrega texto al final del daily de una fecha;
   - `create_note`: una nota con título y contenido, sin abrirla. Usa el
     mismo camino que importar notas (el `.md` y el sync).
-- R11b. Las horas extra DEBERÁN ser solo de lectura: alimentan la
-  nómina, y un error del agente ahí cuesta.
+- R11b. MIENTRAS el panel tenga activado "Permitir registrar horas
+  extra", el servidor DEBERÁ ofrecer `create_overtime`, que registra una
+  entrada nueva. Es un permiso aparte, apagado por defecto: las horas
+  extra alimentan la nómina, así que "Permitir cambios" no basta ni hace
+  falta. Sin él se aplica R12 (no se lista y llamarla da error). El
+  servidor NO DEBERÁ editar horas extra.
+- R11c. `create_overtime` DEBERÁ exigir fecha, hora de inicio y de fin,
+  actividad y solicitante. SI la fecha es futura, las horas son iguales,
+  el rango pasa de 12 horas (suele ser inicio y fin invertidos) o se
+  cruza con una entrada existente, incluida una que pase la medianoche,
+  DEBERÁ rechazarla sin escribir.
+- R11d. Las horas por tipo las DEBERÁ calcular Logday, con la acción del
+  store (R14) y sin cambiar el mes que el usuario está viendo, y DEBERÁ
+  devolverlas en la respuesta.
+- R11e. SI el archivo de un mes existe y no se puede leer, el servidor
+  DEBERÁ devolver un error y no escribir. Dos llamadas simultáneas se
+  atienden una después de otra.
 - R12. "Permitir cambios" DEBERÁ venir apagado. Mientras esté apagado,
   las herramientas de R11 NO DEBERÁN aparecer en la lista, y llamarlas
   DEBERÁ devolver un error que lo explique.
@@ -104,7 +119,7 @@ OpenAI…), así que la extensión pide el aviso de la base al activarla.
 
 - Editar notas existentes: su contenido va por el CRDT del editor, y
   escribir encima desde fuera puede chocar con la nota abierta.
-- Crear o cambiar horas extra (R11b) y el calendario.
+- Editar o borrar horas extra, y el calendario.
 - Modo cuenta en `logday-server`, para usarlo con la app cerrada o desde
   otro equipo.
 - Transporte stdio y SSE.

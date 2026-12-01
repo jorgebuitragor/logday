@@ -51,6 +51,7 @@ export function startMcpServer(): () => void {
     deps: storeToolDeps,
     // Se lee en cada petición: cambiar el interruptor no reinicia nada.
     allowWrites: () => currentSettings().allowWrites,
+    allowOvertime: () => currentSettings().allowOvertime,
     get serverVersion() { return serverVersion; },
   };
   const unlisten = listen<{ id: number; body: string }>('mcp://request', async ({ payload }) => {

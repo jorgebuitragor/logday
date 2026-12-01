@@ -11,6 +11,8 @@ export interface McpContext {
   deps: LogdayToolDeps;
   /** "Permitir cambios" (R11, R12), leído en cada petición. */
   allowWrites: () => boolean;
+  /** "Permitir registrar horas extra" (R11b), aparte del anterior. */
+  allowOvertime: () => boolean;
   serverVersion: string;
 }
 
@@ -29,9 +31,12 @@ const failure = (id: Id, code: number, message: string) =>
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const toolResult = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
 
-function visibleTools(ctx: McpContext): readonly ToolDef[] {
-  return ctx.allowWrites() ? ctx.tools : ctx.tools.filter((t) => !t.write);
+function isAllowed(ctx: McpContext, tool: ToolDef): boolean {
+  if (!tool.write) return true;
+  return tool.overtime ? ctx.allowOvertime() : ctx.allowWrites();
 }
+
+const visibleTools = (ctx: McpContext) => ctx.tools.filter((t) => isAllowed(ctx, t));
 
 async function callTool(ctx: McpContext, id: Id, params: Record<string, unknown>): Promise<string> {
   const name = params.name;
@@ -40,8 +45,9 @@ async function callTool(ctx: McpContext, id: Id, params: Record<string, unknown>
   const tool = ctx.tools.find((t) => t.name === name);
   if (!tool) return failure(id, INVALID_PARAMS, `Unknown tool: ${name}`);
   // R12: aunque no aparezca en la lista, un cliente podría llamarla igual.
-  if (tool.write && !ctx.allowWrites()) {
-    return result(id, toolResult('Changes are disabled in Logday. Turn on "Allow changes" in Settings → Extensions → AI agents (MCP).', true));
+  if (!isAllowed(ctx, tool)) {
+    const what = tool.overtime ? ['Registering overtime is', 'Allow registering overtime'] : ['Changes are', 'Allow changes'];
+    return result(id, toolResult(`${what[0]} disabled in Logday. Turn on "${what[1]}" in Settings → Extensions → AI agents (MCP).`, true));
   }
   try {
     const out = await tool.run(args, ctx.deps);
@@ -81,7 +87,7 @@ export async function handleMcpMessage(raw: string, ctx: McpContext): Promise<st
           serverInfo: { name: 'logday', version: ctx.serverVersion },
           instructions:
             'Logday is the user\'s personal task manager, daily log, notes and overtime log. Dates are local calendar ' +
-            'dates (YYYY-MM-DD). Write tools only appear when the user allows changes in Logday; overtime is read-only.',
+            'dates (YYYY-MM-DD). Write tools only appear when the user allows them in Logday; registering overtime has its own permission.',
         });
       }
       case 'ping':

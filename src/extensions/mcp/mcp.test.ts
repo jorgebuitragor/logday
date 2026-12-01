@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../types/task';
 import type { Note } from '../../types/note';
 import type { OvertimeEntry } from '../../types/overtime';
+import { calcOvertimeBreakdown } from '../../lib/overtimeCalc';
 import { handleMcpMessage, SUPPORTED_PROTOCOL_VERSIONS, type McpContext } from './protocol';
 import { LOGDAY_TOOLS, type LogdayToolDeps } from './tools';
 import { DEFAULT_PORT, generateToken, readMcpSettings, setupCommands, statusFromStartError } from './model';
@@ -52,13 +53,19 @@ function makeDeps(over: Partial<LogdayToolDeps> = {}) {
     readAllNotes: async () => NOTES,
     createNote: vi.fn(async (input) => note({ id: 'new', ...input })),
     readOvertime: async (month) => (month === '2026-10' ? OVERTIME : []),
+    createOvertime: vi.fn(async (input) => ({
+      id: 'new', ...input, ...calcOvertimeBreakdown(input.fecha, input.horaInicio, input.horaFinal),
+    })),
     ...over,
   };
   return deps;
 }
 
 function makeCtx(over: Partial<McpContext> = {}, allowWrites = false): McpContext {
-  return { tools: LOGDAY_TOOLS, deps: makeDeps(), allowWrites: () => allowWrites, serverVersion: '1.0.8', ...over };
+  return {
+    tools: LOGDAY_TOOLS, deps: makeDeps(), allowWrites: () => allowWrites, allowOvertime: () => false,
+    serverVersion: '1.0.8', ...over,
+  };
 }
 
 const rpc = (method: string, params?: unknown, id: number | null = 1) =>
@@ -234,11 +241,90 @@ describe('notas y horas extra (segunda parte)', () => {
   });
 });
 
+describe('registrar horas extra (R11b–R11e)', () => {
+  const NEW = { date: '2026-10-20', start: '18:00', end: '20:00', activity: ' Soporte ', requestedBy: 'DSI' };
+  const allowed = (over: Partial<LogdayToolDeps> = {}) => makeCtx({ deps: makeDeps(over), allowOvertime: () => true });
+
+  it('tiene permiso propio: "Permitir cambios" no basta ni hace falta', async () => {
+    const list = async (ctx: McpContext) =>
+      JSON.parse((await handleMcpMessage(rpc('tools/list'), ctx))!).result.tools.map((t: { name: string }) => t.name);
+    const writes = makeCtx({}, true);
+    expect(await list(writes)).not.toContain('create_overtime');
+    expect((await call(writes, 'create_overtime', NEW)).text).toContain('Allow registering overtime');
+    expect(writes.deps.createOvertime).not.toHaveBeenCalled();
+    const only = await list(allowed());
+    expect(only).toContain('create_overtime');
+    expect(only).not.toContain('create_task');
+  });
+
+  it('registra y devuelve el desglose calculado por Logday', async () => {
+    const ctx = allowed();
+    const res = (await call(ctx, 'create_overtime', NEW)).data;
+    expect(ctx.deps.createOvertime).toHaveBeenCalledWith({
+      fecha: '2026-10-20', horaInicio: '18:00', horaFinal: '20:00', actividad: 'Soporte', solicitadaPor: 'DSI', observaciones: 'pay',
+    });
+    expect(res.entry).toMatchObject({ hours: 2, day: 1, night: 1 });
+  });
+
+  it.each([
+    ['sin solicitante', { requestedBy: ' ' }],
+    ['sin actividad', { activity: undefined }],
+    ['fecha inexistente', { date: '2026-02-30' }],
+    ['fecha futura', { date: '2026-10-29' }],
+    ['hora mal escrita', { start: '6pm' }],
+    ['inicio igual al fin', { end: '18:00' }],
+    ['inicio y fin invertidos', { start: '20:00', end: '18:00' }],
+    ['compensación desconocida', { compensation: 'bono' }],
+  ])('rechaza %s sin escribir', async (_name, over) => {
+    const ctx = allowed();
+    expect((await call(ctx, 'create_overtime', { ...NEW, ...over })).isError).toBe(true);
+    expect(ctx.deps.createOvertime).not.toHaveBeenCalled();
+  });
+
+  it('rechaza cruces y duplicados, y acepta uno contiguo', async () => {
+    const ctx = allowed();
+    // OVERTIME tiene 2026-10-15 de 18:00 a 22:00.
+    for (const [start, end] of [['18:00', '22:00'], ['21:00', '23:00'], ['17:00', '19:00']]) {
+      expect((await call(ctx, 'create_overtime', { ...NEW, date: '2026-10-15', start, end })).text).toContain('overlaps');
+    }
+    expect(ctx.deps.createOvertime).not.toHaveBeenCalled();
+    expect((await call(ctx, 'create_overtime', { ...NEW, date: '2026-10-15', start: '22:00', end: '23:00' })).isError).toBe(false);
+  });
+
+  it('detecta un cruce con la víspera que pasa la medianoche, entre meses', async () => {
+    const eve = { ...OVERTIME[0], fecha: '2026-09-30', horaInicio: '22:00', horaFinal: '02:00' };
+    const ctx = allowed({ readOvertime: async (month) => (month === '2026-09' ? [eve] : []) });
+    expect((await call(ctx, 'create_overtime', { ...NEW, date: '2026-10-01', start: '01:00', end: '03:00' })).text).toContain('overlaps');
+  });
+
+  it('dos llamadas a la vez no registran lo mismo dos veces', async () => {
+    const saved: OvertimeEntry[] = [];
+    const ctx = allowed({
+      readOvertime: async () => [...saved],
+      createOvertime: async (input) => {
+        await new Promise((r) => setTimeout(r, 5));
+        const entry = { id: 'n', ...input, ...calcOvertimeBreakdown(input.fecha, input.horaInicio, input.horaFinal) };
+        saved.push(entry);
+        return entry;
+      },
+    });
+    const res = await Promise.all([call(ctx, 'create_overtime', NEW), call(ctx, 'create_overtime', NEW)]);
+    expect(res.map((r) => r.isError).sort()).toEqual([false, true]);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('si el mes no se puede leer, no escribe encima', async () => {
+    const ctx = allowed({ readOvertime: async () => { throw new Error('cannot be read'); } });
+    expect((await call(ctx, 'create_overtime', NEW)).isError).toBe(true);
+    expect(ctx.deps.createOvertime).not.toHaveBeenCalled();
+  });
+});
+
 describe('modelo', () => {
   it('lee la configuración con valores por defecto', () => {
-    expect(readMcpSettings(undefined)).toEqual({ port: DEFAULT_PORT, allowWrites: false });
-    expect(readMcpSettings({ port: 80, allowWrites: 'sí', hint: '' })).toEqual({ port: DEFAULT_PORT, allowWrites: false });
-    expect(readMcpSettings({ port: 5000, allowWrites: true, hint: '…abcd' })).toEqual({ port: 5000, allowWrites: true, hint: '…abcd' });
+    expect(readMcpSettings(undefined)).toEqual({ port: DEFAULT_PORT, allowWrites: false, allowOvertime: false });
+    expect(readMcpSettings({ port: 80, allowWrites: 'sí', hint: '' })).toEqual({ port: DEFAULT_PORT, allowWrites: false, allowOvertime: false });
+    expect(readMcpSettings({ port: 5000, allowWrites: true, hint: '…abcd' })).toEqual({ port: 5000, allowWrites: true, allowOvertime: false, hint: '…abcd' });
   });
 
   it('el token son 32 bytes en hex (R6)', () => {

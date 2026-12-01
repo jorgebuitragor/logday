@@ -142,6 +142,14 @@ export default function McpSettings() {
         <ToggleSwitch checked={settings.allowWrites} onChange={(v) => void update(MCP_ID, { allowWrites: v })} />
       </div>
 
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[var(--text-secondary)]">{t(language, 'mcp', 'allowOvertime')}</p>
+          <p className="mt-0.5 text-[10px] text-[var(--text-hint)]">{t(language, 'mcp', 'allowOvertimeDesc')}</p>
+        </div>
+        <ToggleSwitch checked={settings.allowOvertime} onChange={(v) => void update(MCP_ID, { allowOvertime: v })} />
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
         <span className="flex items-center gap-1.5 text-[11px]">
           <KeyRound size={12} className="shrink-0 text-[var(--text-hint)]" />

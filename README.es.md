@@ -35,11 +35,11 @@ Este repositorio es **Logday Desktop**, la app de escritorio, y la puerta de ent
 **[Descargar la última versión](https://github.com/jorgebuitragor/logday/releases/latest)**, o entra a [logday.dev](https://logday.dev/#descargar), que reconoce tu sistema y te da el archivo correcto.
 
 <!-- Enlaces de la versión actual. Se actualizan en cada release (AGENTS.md, "Releases"). -->
-| Sistema | Requisitos | Descarga directa (v1.3.0) |
+| Sistema | Requisitos | Descarga directa (v1.4.0) |
 |---|---|---|
-| macOS | Mac con Apple Silicon (M1 o posterior) | [`.dmg`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday_1.3.0_aarch64.dmg) |
-| Windows | Windows 10 u 11, de 64 bits | [Instalador `.exe`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday_1.3.0_x64-setup.exe) · [`.msi`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday_1.3.0_x64_en-US.msi) |
-| Linux | x86_64 | [`.AppImage`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday_1.3.0_amd64.AppImage) · [`.deb`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday_1.3.0_amd64.deb) · [`.rpm`](https://github.com/jorgebuitragor/logday/releases/download/v1.3.0/Logday-1.3.0-1.x86_64.rpm) |
+| macOS | Mac con Apple Silicon (M1 o posterior) | [`.dmg`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday_1.4.0_aarch64.dmg) |
+| Windows | Windows 10 u 11, de 64 bits | [Instalador `.exe`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday_1.4.0_x64-setup.exe) · [`.msi`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday_1.4.0_x64_en-US.msi) |
+| Linux | x86_64 | [`.AppImage`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday_1.4.0_amd64.AppImage) · [`.deb`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday_1.4.0_amd64.deb) · [`.rpm`](https://github.com/jorgebuitragor/logday/releases/download/v1.4.0/Logday-1.4.0-1.x86_64.rpm) |
 
 La app avisa cuando sale una versión nueva y se actualiza sola, así que da igual si descargas una versión anterior. Las notas de cada versión están en [Releases](https://github.com/jorgebuitragor/logday/releases).
 
